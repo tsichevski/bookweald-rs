@@ -1,0 +1,9 @@
+{
+  // surname-first canonical; Western given-first alias below
+  "Дюма Александр": [
+    "Александр Дюма",
+    "Dumas Alexander"
+  ],
+  /* block comment: OCR typo */
+  "Abe Kobo": ["Abe Cobo"]
+}

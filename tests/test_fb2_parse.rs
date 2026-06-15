@@ -164,5 +164,5 @@ fn test_parse_fb2_missing_title() {
 
 #[test]
 fn test_parse_fb2_invalid_title() {
-    test_failure("invalid_title.fb2", "title normalizes to empty");
+    test_failure("invalid_title.fb2", "title normalized to empty");
 }

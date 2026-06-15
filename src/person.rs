@@ -1,6 +1,6 @@
 use crate::normalize;
 
-/// Representation of a person (author, translator, etc.) in the book library.
+/// Representation of a person (author in the book library).
 #[derive(Clone, Debug)] // 'Debug' for tests
 pub struct Person {
     pub id: String,
@@ -11,7 +11,7 @@ pub struct Person {
 
 /// [normalize last_name first_name middle_name] concatenates the non-empty name parts
 /// after applying [Normalize.normalize_name] to each.
-/// Panics (equivalent to OCaml Failure) if all parts are empty.
+/// Returns None if all parts are empty.
 pub fn normalize(
     last_name: &Option<String>,
     first_name: &Option<String>,

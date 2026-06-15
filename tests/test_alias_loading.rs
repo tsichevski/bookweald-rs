@@ -28,13 +28,32 @@ fn test_load_aliases_from_sample_fixture() {
 }
 
 #[test]
+fn test_load_aliases_with_line_comments() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let fixture_path = Path::new(manifest_dir)
+        .join("tests")
+        .join("fixtures")
+        .join("aliases_with_comments.json");
+
+    let aliases = load_aliases(&fixture_path).expect("Cannot load aliases with // comments");
+
+    let dumas = aliases.get("Александр Дюма").expect("Western-order alias");
+    assert_eq!(dumas.id, "Дюма Александр");
+    assert_eq!(dumas.last_name, Some("Дюма".to_string()));
+    assert_eq!(dumas.first_name, Some("Александр".to_string()));
+
+    let kobo = aliases.get("Abe Cobo").expect("typo alias");
+    assert_eq!(kobo.id, "Abe Kobo");
+}
+
+#[test]
 #[should_panic(expected = "Cannot open aliases file")]
 fn test_load_aliases_missing_file() {
     load_aliases(&PathBuf::from("/non/existent/aliases.json")).expect("Canno load aliases");
 }
 
 #[test]
-#[should_panic(expected = "Invalid JSON")]
+#[should_panic(expected = "Invalid aliases JSON")]
 fn test_load_aliases_invalid_json() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let bad_path = Path::new(manifest_dir)

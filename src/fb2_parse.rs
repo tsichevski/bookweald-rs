@@ -170,14 +170,14 @@ pub fn parse_book_info(path: &Path, aliases: &Option<HashMap<String, Person>>) -
                     [.., b"description", b"title-info", b"lang"] => lang = Some(text),
                     [.., b"description", b"title-info", b"genre"] => genre = Some(text),
 
-                    // author fields
-                    [.., b"description", b"title-info", b"author", b"first-name"] => {
+                    // author fields (title-info and document-info, matching OCaml)
+                    [.., b"description", b"title-info" | b"document-info", b"author", b"first-name"] => {
                         current_first_name = Some(text);
                     }
-                    [.., b"description", b"title-info", b"author", b"middle-name"] => {
+                    [.., b"description", b"title-info" | b"document-info", b"author", b"middle-name"] => {
                         current_middle_name = Some(text);
                     }
-                    [.., b"description", b"title-info", b"author", b"last-name"] => {
+                    [.., b"description", b"title-info" | b"document-info", b"author", b"last-name"] => {
                         current_last_name = Some(text);
                     }
 
@@ -201,9 +201,12 @@ pub fn parse_book_info(path: &Path, aliases: &Option<HashMap<String, Person>>) -
 
     let title = title.ok_or_else(|| anyhow::anyhow!("No <book-title> found in FB2 file"))?;
 
-    // Check title is not empty after all non-alphanumeric characters removed
-    if !&title.chars().any(char::is_alphanumeric) {
-        bail!("Book title normalizes to empty: '{}'", &title);
+    if crate::normalize::normalize_chunk(&title).is_none() {
+        bail!(
+            "Cannot create book: title normalized to empty. Original title: [{}], authors: {}",
+            title,
+            authors.len()
+        );
     }
 
     append_current_author_unique(

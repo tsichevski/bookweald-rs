@@ -260,10 +260,9 @@ fn main() -> Result<()> {
                     for (file, result) in not_black.iter().zip(&results) {
                         if let Err(e) = result {
                             let basename = file
-                                .file_prefix()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .to_string();
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or_default();
                             writeln!(ch, "{}|{}", basename, e)?;
                         }
                     }

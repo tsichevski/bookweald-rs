@@ -1,10 +1,9 @@
 use crate::person::{Person, person_create_exn};
 use ahash::{HashMap, HashMapExt};
 use anyhow::{Context, Result};
-use serde_json;
-use std::fs::File;
-use std::io::BufReader;
+use std::fs;
 use std::path::PathBuf;
+use tracing::info;
 
 /// Author alias handling for book metadata normalization.
 fn person_from_string_exn(s: &str) -> Person {
@@ -29,10 +28,20 @@ fn person_from_string_exn(s: &str) -> Person {
 }
 
 pub fn load_aliases(path: &PathBuf) -> Result<HashMap<String, Person>> {
-    let file = File::open(path).context("Cannot open aliases file")?;
-
-    let reader = BufReader::new(file);
-    let json = serde_json::from_reader(reader)?;
+    let raw = fs::read_to_string(path).context("Cannot open aliases file")?;
+    let json: serde_json::Value = json5::from_str(&raw).map_err(|e| {
+        let (line, column) = match e.position() {
+            Some(pos) => (pos.line, pos.column),
+            None => (0, 0),
+        };
+        anyhow::anyhow!(
+            "Invalid aliases JSON in {} (line {}, column {}): {}",
+            path.display(),
+            line,
+            column,
+            e
+        )
+    })?;
     let obj = match json {
         serde_json::Value::Object(obj) => obj,
         _ => anyhow::bail!(format!(
@@ -56,6 +65,12 @@ pub fn load_aliases(path: &PathBuf) -> Result<HashMap<String, Person>> {
             }
         }
     }
+
+    info!(
+        "Loaded {} aliases from {}",
+        table.len(),
+        path.display()
+    );
 
     Ok(table)
 }
@@ -90,4 +105,29 @@ mod tests {
     fn test_empty() {
         person_from_string_exn("  \t\n");
     }
+
+    #[test]
+    fn test_load_aliases_with_jsonc_comments() {
+        let dir = std::env::temp_dir().join(format!(
+            "bookweald_aliases_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("aliases.json");
+        fs::write(
+            &path,
+            r#"{
+  // surname-first canonical
+  "Толстой Лев Николаевич": ["Толстой", "Л. Н. Толстой"]
+}"#,
+        )
+        .expect("write temp aliases");
+
+        let table = load_aliases(&path).expect("load JSONC aliases");
+        let tolstoy = table.get("Толстой").expect("alias present");
+        assert_eq!(tolstoy.id, "Толстой Лев Николаевич");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

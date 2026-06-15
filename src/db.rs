@@ -1,5 +1,6 @@
 use crate::book::Book;
-use ahash::{HashSet, HashSetExt};
+use crate::person::Person;
+use ahash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use anyhow::{Context, Result};
 use futures_util::TryStreamExt;
 use sqlx::PgPool;
@@ -9,7 +10,10 @@ use tracing::*;
 
 pub type DbPool = sqlx::PgPool;
 
-static DB_POOL: OnceLock<PgPool> = OnceLock::new(); // Application-managed R/W pool
+/// Maximum rows per `ensure_persons` UNNEST insert (keeps statements under ~1s).
+pub const PERSON_INSERT_CHUNK: usize = 8192;
+
+static DB_POOL: OnceLock<PgPool> = OnceLock::new();
 
 pub async fn connect_async(
     host: &str,
@@ -29,17 +33,15 @@ pub async fn connect_async(
     Ok(pool)
 }
 
-/// Application stores the returned pool
 pub fn store_pool(pool: PgPool) {
     DB_POOL.set(pool).expect("Pool already stored");
 }
 
-/// Schema init receives admin pool as parameter (elevated DDL user)
+/// Schema aligned with OCaml `Db.init_schema`.
 pub async fn init_schema(admin_pool: &PgPool, overwrite: bool) -> Result<(), sqlx::Error> {
     let mut tx = admin_pool.begin().await?;
 
     if overwrite {
-        // Always replace
         sqlx::query("DROP TABLE IF EXISTS book_authors CASCADE")
             .execute(&mut *tx)
             .await?;
@@ -51,9 +53,11 @@ pub async fn init_schema(admin_pool: &PgPool, overwrite: bool) -> Result<(), sql
             .await?;
     }
 
-    sqlx::query(
+    let if_not_exists = if overwrite { "" } else { "IF NOT EXISTS" };
+
+    sqlx::query(&format!(
         r#"
-CREATE TABLE books (
+CREATE TABLE {if_not_exists} books (
     id          SERIAL PRIMARY KEY,
     md5_hash    BYTEA NOT NULL UNIQUE,
     ext_id      TEXT,
@@ -64,8 +68,8 @@ CREATE TABLE books (
     genre       TEXT,
     filename    TEXT NOT NULL,
     CHECK (octet_length(md5_hash) = 16)
-)"#,
-    )
+)"#
+    ))
     .execute(&mut *tx)
     .await?;
 
@@ -73,14 +77,16 @@ CREATE TABLE books (
         .execute(&mut *tx)
         .await?;
 
-    sqlx::query(
+    sqlx::query(&format!(
         r#"
-            CREATE TABLE persons (
-                id SERIAL PRIMARY KEY,
-                normalized_name TEXT NOT NULL UNIQUE
-            )
-            "#,
-    )
+CREATE TABLE {if_not_exists} persons (
+    id               SERIAL PRIMARY KEY,
+    first_name       TEXT,
+    middle_name      TEXT,
+    last_name        TEXT,
+    normalized_name  TEXT NOT NULL UNIQUE
+)"#
+    ))
     .execute(&mut *tx)
     .await?;
 
@@ -88,15 +94,14 @@ CREATE TABLE books (
         .execute(&mut *tx)
         .await?;
 
-    sqlx::query(
+    sqlx::query(&format!(
         r#"
-            CREATE TABLE book_authors (
-                book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,
-                person_id INTEGER REFERENCES persons(id) ON DELETE CASCADE,
-                PRIMARY KEY (book_id, person_id)
-            )
-            "#,
-    )
+CREATE TABLE {if_not_exists} book_authors (
+    book_id    INTEGER REFERENCES books(id) ON DELETE CASCADE,
+    person_id  INTEGER REFERENCES persons(id) ON DELETE CASCADE,
+    PRIMARY KEY (book_id, person_id)
+)"#
+    ))
     .execute(&mut *tx)
     .await?;
 
@@ -104,18 +109,21 @@ CREATE TABLE books (
         .execute(&mut *tx)
         .await?;
 
-    sqlx::query("CREATE INDEX idx_books_md5_hash ON books(md5_hash)")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("CREATE INDEX idx_persons_norm ON persons(normalized_name)")
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(&format!(
+        "CREATE INDEX {if_not_exists} idx_books_md5_hash ON books(md5_hash)"
+    ))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(&format!(
+        "CREATE INDEX {if_not_exists} idx_persons_normalized_name ON persons(normalized_name)"
+    ))
+    .execute(&mut *tx)
+    .await?;
 
     tx.commit().await
 }
 
-/// Load all existing canonical MD5 digests from the books table.
-/// Used for fast incremental indexing.
+/// Load all existing MD5 fingerprints from the books table.
 pub async fn load_existing_md5s(pool: &DbPool) -> Result<HashSet<[u8; 16]>> {
     let mut md5s = HashSet::new();
 
@@ -124,7 +132,6 @@ pub async fn load_existing_md5s(pool: &DbPool) -> Result<HashSet<[u8; 16]>> {
     while let Some(row) = rows.try_next().await? {
         let md5_bytes: Vec<u8> = row.try_get("md5_hash")?;
         if md5_bytes.len() == 16 {
-            // FIXME: can I consume md5_bytes instead of making copy?
             let mut arr = [0u8; 16];
             arr.copy_from_slice(&md5_bytes);
             md5s.insert(arr);
@@ -135,7 +142,25 @@ pub async fn load_existing_md5s(pool: &DbPool) -> Result<HashSet<[u8; 16]>> {
     Ok(md5s)
 }
 
-pub async fn insert_batch(pool: &PgPool, batch: &[(Book, [u8; 16])]) -> Result<()> {
+/// Preload normalized_name → id for all persons (speeds re-indexing).
+pub async fn load_person_cache(pool: &DbPool) -> Result<HashMap<String, i32>> {
+    let mut cache = HashMap::new();
+    let mut rows = sqlx::query("SELECT id, normalized_name FROM persons").fetch(pool);
+
+    while let Some(row) = rows.try_next().await? {
+        let pid: i32 = row.try_get("id")?;
+        let name: String = row.try_get("normalized_name")?;
+        cache.insert(name, pid);
+    }
+
+    info!("Loaded {} persons into cache", cache.len());
+    Ok(cache)
+}
+
+pub async fn insert_batch(
+    pool: &PgPool,
+    batch: &[(Book, [u8; 16])],
+) -> Result<HashMap<[u8; 16], i32>> {
     let n = batch.len();
     let mut md5_hashs: Vec<&[u8]> = Vec::with_capacity(n);
     let mut ext_ids: Vec<Option<&str>> = Vec::with_capacity(n);
@@ -157,9 +182,10 @@ pub async fn insert_batch(pool: &PgPool, batch: &[(Book, [u8; 16])]) -> Result<(
         encodings.push(&b.encoding);
     }
 
-    sqlx::query(
+    let book_rows = sqlx::query(
         "INSERT INTO books (md5_hash, ext_id, version, title, lang, genre, filename, encoding)
-         SELECT * FROM UNNEST($1::bytea[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])"
+         SELECT * FROM UNNEST($1::bytea[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
+         RETURNING id, md5_hash",
     )
     .bind(md5_hashs)
     .bind(ext_ids)
@@ -169,6 +195,159 @@ pub async fn insert_batch(pool: &PgPool, batch: &[(Book, [u8; 16])]) -> Result<(
     .bind(genres)
     .bind(filenames)
     .bind(encodings)
+    .fetch_all(pool)
+    .await?;
+
+    let mut book_map: HashMap<[u8; 16], i32> = HashMap::new();
+    for row in book_rows {
+        let bid: i32 = row.try_get("id")?;
+        let md5v: Vec<u8> = row.try_get("md5_hash")?;
+        if md5v.len() == 16 {
+            let mut arr = [0u8; 16];
+            arr.copy_from_slice(&md5v);
+            book_map.insert(arr, bid);
+        }
+    }
+
+    Ok(book_map)
+}
+
+/// Look up database ids for books that already exist (by md5_hash).
+pub async fn lookup_book_ids_by_md5(
+    pool: &PgPool,
+    md5s: &[&[u8]],
+) -> Result<HashMap<[u8; 16], i32>> {
+    if md5s.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let rows = sqlx::query("SELECT id, md5_hash FROM books WHERE md5_hash = ANY($1::bytea[])")
+        .bind(md5s)
+        .fetch_all(pool)
+        .await?;
+
+    let mut map: HashMap<[u8; 16], i32> = HashMap::new();
+    for row in rows {
+        let bid: i32 = row.try_get("id")?;
+        let md5v: Vec<u8> = row.try_get("md5_hash")?;
+        if md5v.len() == 16 {
+            let mut arr = [0u8; 16];
+            arr.copy_from_slice(&md5v);
+            map.insert(arr, bid);
+        }
+    }
+    Ok(map)
+}
+
+/// Returns, per book_id, the set of normalized author names already linked.
+pub async fn lookup_linked_author_norms(
+    pool: &PgPool,
+    book_ids: &[i32],
+) -> Result<HashMap<i32, HashSet<String>>> {
+    if book_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let rows = sqlx::query(
+        "SELECT ba.book_id, p.normalized_name
+         FROM book_authors ba
+         JOIN persons p ON ba.person_id = p.id
+         WHERE ba.book_id = ANY($1::int4[])",
+    )
+    .bind(book_ids)
+    .fetch_all(pool)
+    .await?;
+
+    let mut map: HashMap<i32, HashSet<String>> = HashMap::new();
+    for row in rows {
+        let book_id: i32 = row.try_get("book_id")?;
+        let norm: String = row.try_get("normalized_name")?;
+        map.entry(book_id).or_default().insert(norm);
+    }
+    Ok(map)
+}
+
+/// Ensures persons exist and returns normalized_name → id for the given slice.
+/// Large slices are split into chunks of [`PERSON_INSERT_CHUNK`].
+pub async fn ensure_persons(
+    pool: &PgPool,
+    persons: &[Person],
+) -> Result<HashMap<String, i32>> {
+    let mut map = HashMap::new();
+    for chunk in persons.chunks(PERSON_INSERT_CHUNK) {
+        map.extend(ensure_persons_chunk(pool, chunk).await?);
+    }
+    Ok(map)
+}
+
+async fn ensure_persons_chunk(
+    pool: &PgPool,
+    persons: &[Person],
+) -> Result<HashMap<String, i32>> {
+    if persons.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let first_names: Vec<Option<&str>> = persons
+        .iter()
+        .map(|p| p.first_name.as_deref())
+        .collect();
+    let middle_names: Vec<Option<&str>> = persons
+        .iter()
+        .map(|p| p.middle_name.as_deref())
+        .collect();
+    let last_names: Vec<Option<&str>> = persons
+        .iter()
+        .map(|p| p.last_name.as_deref())
+        .collect();
+    let norms: Vec<String> = persons.iter().map(|p| p.id.clone()).collect();
+    let norm_refs: Vec<&str> = norms.iter().map(String::as_str).collect();
+
+    let rows = sqlx::query(
+        r#"
+        INSERT INTO persons (first_name, middle_name, last_name, normalized_name)
+        SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])
+        ON CONFLICT (normalized_name) DO UPDATE SET id = persons.id
+        RETURNING id, normalized_name
+        "#,
+    )
+    .bind(&first_names)
+    .bind(&middle_names)
+    .bind(&last_names)
+    .bind(&norm_refs)
+    .fetch_all(pool)
+    .await?;
+
+    let mut map: HashMap<String, i32> = HashMap::new();
+    for row in rows {
+        let pid: i32 = row.try_get("id")?;
+        let name: String = row.try_get("normalized_name")?;
+        map.insert(name, pid);
+    }
+    Ok(map)
+}
+
+pub async fn insert_book_authors(pool: &PgPool, pairs: &[(i32, i32)]) -> Result<()> {
+    if pairs.is_empty() {
+        return Ok(());
+    }
+
+    let mut book_ids: Vec<i32> = Vec::with_capacity(pairs.len());
+    let mut person_ids: Vec<i32> = Vec::with_capacity(pairs.len());
+    for (b, p) in pairs {
+        book_ids.push(*b);
+        person_ids.push(*p);
+    }
+
+    sqlx::query(
+        r#"
+        INSERT INTO book_authors (book_id, person_id)
+        SELECT * FROM UNNEST($1::int4[], $2::int4[])
+        ON CONFLICT DO NOTHING
+        "#,
+    )
+    .bind(book_ids)
+    .bind(person_ids)
     .execute(pool)
     .await?;
 
@@ -189,13 +368,11 @@ mod tests {
             .await
             .expect("Failed to replace schema");
 
-        // // Connect using async version inside the test
         let rw_pool = connect_async("localhost", 5432, "books", "books", "books")
             .await
             .expect("Failed to connect R/W user");
         store_pool(rw_pool);
 
-        // Verify
         let pool = DB_POOL.get().expect("R/W pool should be stored");
 
         let books_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM books")
