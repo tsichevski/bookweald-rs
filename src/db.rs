@@ -37,7 +37,7 @@ pub fn store_pool(pool: PgPool) {
     DB_POOL.set(pool).expect("Pool already stored");
 }
 
-/// Schema aligned with OCaml `Db.init_schema`.
+/// Initialize `books`, `persons`, and `book_authors` tables.
 pub async fn init_schema(admin_pool: &PgPool, overwrite: bool) -> Result<(), sqlx::Error> {
     let mut tx = admin_pool.begin().await?;
 

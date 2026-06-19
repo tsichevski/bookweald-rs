@@ -9,9 +9,9 @@ pub struct Person {
     pub last_name: Option<String>,
 }
 
-/// [normalize last_name first_name middle_name] concatenates the non-empty name parts
-/// after applying [Normalize.normalize_name] to each.
-/// Returns None if all parts are empty.
+/// Concatenates non-empty name parts after [`crate::normalize::normalize_name`].
+///
+/// Returns `None` if every part is empty or normalizes away.
 pub fn normalize(
     last_name: &Option<String>,
     first_name: &Option<String>,
@@ -31,9 +31,9 @@ pub fn normalize(
     }
 }
 
-/// [person_create_exn last_name first_name middle_name] creates a new [person] record.
-/// The [id] field is set to the normalized name.
-/// Panics if name normalizes to None.
+/// Creates a [`Person`] from name parts; sets [`Person::id`] to the normalized full name.
+///
+/// Panics if normalization yields no name.
 pub fn person_create_exn(
     last_name: &Option<String>,
     first_name: &Option<String>,

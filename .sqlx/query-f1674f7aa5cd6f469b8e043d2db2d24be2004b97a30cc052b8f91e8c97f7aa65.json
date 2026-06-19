@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            CREATE TABLE IF NOT EXISTS books (\n                id SERIAL PRIMARY KEY,\n                digest TEXT NOT NULL UNIQUE,\n                title TEXT NOT NULL,\n                created_at TIMESTAMPTZ DEFAULT NOW()\n                -- add more columns from your Book struct here\n            )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f1674f7aa5cd6f469b8e043d2db2d24be2004b97a30cc052b8f91e8c97f7aa65"
+}

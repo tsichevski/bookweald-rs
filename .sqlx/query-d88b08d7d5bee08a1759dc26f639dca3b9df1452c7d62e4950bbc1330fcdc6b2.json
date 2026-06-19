@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE INDEX IF NOT EXISTS idx_persons_norm ON persons(normalized_name)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d88b08d7d5bee08a1759dc26f639dca3b9df1452c7d62e4950bbc1330fcdc6b2"
+}

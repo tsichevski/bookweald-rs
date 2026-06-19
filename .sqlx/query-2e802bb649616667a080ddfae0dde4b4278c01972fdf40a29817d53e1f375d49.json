@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            CREATE TABLE IF NOT EXISTS persons (\n                id SERIAL PRIMARY KEY,\n                normalized_name TEXT NOT NULL UNIQUE\n            )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2e802bb649616667a080ddfae0dde4b4278c01972fdf40a29817d53e1f375d49"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "CREATE INDEX IF NOT EXISTS idx_books_digest ON books(digest)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c5d544fb866765e5c1de9f515c0e6a7b5cc9835760979fada7a88742a0e46d48"
+}

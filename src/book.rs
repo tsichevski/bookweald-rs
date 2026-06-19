@@ -4,7 +4,7 @@ use md5;
 /// Book record and creation utilities.
 #[derive(Debug)] // For tests
 pub struct Book {
-    /// External ID (e.g. from <id> element). Defined for most books.
+    /// External ID (e.g. from the FB2 `id` element). Defined for most books.
     pub ext_id: Option<String>,
 
     /// Optional version of the book (e.g. "1.1", "1.2", ...).

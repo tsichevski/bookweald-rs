@@ -53,6 +53,36 @@ fn test_load_aliases_missing_file() {
 }
 
 #[test]
+fn test_load_aliases_rejects_empty_alias() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let bad_path = Path::new(manifest_dir)
+        .join("tests")
+        .join("bads")
+        .join("aliases_empty.json");
+
+    let err = load_aliases(&bad_path).unwrap_err();
+    assert!(
+        err.to_string().contains("empty alias"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn test_load_aliases_rejects_duplicate_alias() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let bad_path = Path::new(manifest_dir)
+        .join("tests")
+        .join("bads")
+        .join("aliases_duplicate.json");
+
+    let err = load_aliases(&bad_path).unwrap_err();
+    assert!(
+        err.to_string().contains("duplicate alias"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
 #[should_panic(expected = "Invalid aliases JSON")]
 fn test_load_aliases_invalid_json() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");

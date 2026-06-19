@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            CREATE TABLE IF NOT EXISTS book_authors (\n                book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,\n                person_id INTEGER REFERENCES persons(id) ON DELETE CASCADE,\n                PRIMARY KEY (book_id, person_id)\n            )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1ad78bf7dc76c1d4b56aba9a4276a46c2b3d318e635399f8adf16a0593407047"
+}

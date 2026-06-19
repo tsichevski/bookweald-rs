@@ -170,7 +170,7 @@ pub fn parse_book_info(path: &Path, aliases: &Option<HashMap<String, Person>>) -
                     [.., b"description", b"title-info", b"lang"] => lang = Some(text),
                     [.., b"description", b"title-info", b"genre"] => genre = Some(text),
 
-                    // author fields (title-info and document-info, matching OCaml)
+                    // author fields (title-info and document-info)
                     [.., b"description", b"title-info" | b"document-info", b"author", b"first-name"] => {
                         current_first_name = Some(text);
                     }
