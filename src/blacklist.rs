@@ -29,6 +29,73 @@
 //! - [`append`] — add one `basename|reason` line (creates parent dirs and file)
 //! - [`blacklisted`] — build a closure used to partition input file lists
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn temp_blacklist(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "bookweald_blacklist_{}_{}",
+            name,
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn test_load_with_optional_comment() {
+        let path = temp_blacklist("optional");
+        let mut f = File::create(&path).expect("create temp blacklist");
+        writeln!(f, "with_reason.fb2|broken XML").expect("write");
+        writeln!(f, "no_reason.fb2").expect("write");
+        writeln!(f, "empty_reason.fb2|").expect("write");
+        drop(f);
+
+        let table = load(&path).expect("load blacklist");
+        assert_eq!(
+            table.get("with_reason.fb2").map(String::as_str),
+            Some("broken XML")
+        );
+        assert_eq!(table.get("no_reason.fb2").map(String::as_str), Some(""));
+        assert_eq!(table.get("empty_reason.fb2").map(String::as_str), Some(""));
+
+        let blacklist_path = Some(path.clone());
+        let pred = blacklisted(&blacklist_path).expect("predicate");
+        assert!(pred(Path::new("/books/with_reason.fb2")));
+        assert!(pred(Path::new("/books/no_reason.fb2")));
+        assert!(!pred(Path::new("/books/other.fb2")));
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn test_load_rejects_filename_only_pipe() {
+        let path = temp_blacklist("bad");
+        fs::write(&path, "|no filename\n").expect("write temp blacklist");
+
+        let err = load(&path).unwrap_err();
+        assert!(
+            err.to_string().contains("Invalid blacklist line"),
+            "unexpected error: {err}"
+        );
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn test_append_omits_empty_comment() {
+        let path = temp_blacklist("append");
+        append(&path, Path::new("/x/listed.fb2"), "").expect("append");
+        append(&path, Path::new("/x/noted.fb2"), "bad XML").expect("append");
+
+        let content = fs::read_to_string(&path).expect("read blacklist");
+        assert!(content.lines().any(|l| l == "listed.fb2"));
+        assert!(content.lines().any(|l| l == "noted.fb2|bad XML"));
+
+        let _ = fs::remove_file(path);
+    }
+}
+
 use ahash::{HashMap, HashMapExt};
 use anyhow::{Context, Result};
 use std::fs;
@@ -143,71 +210,4 @@ pub fn blacklisted(blacklist_file: &Option<PathBuf>) -> anyhow::Result<impl Fn(&
             .and_then(|s| s.to_str())
             .is_some_and(|basename| table.contains_key(basename)),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-
-    fn temp_blacklist(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "bookweald_blacklist_{}_{}",
-            name,
-            std::process::id()
-        ))
-    }
-
-    #[test]
-    fn test_load_with_optional_comment() {
-        let path = temp_blacklist("optional");
-        let mut f = File::create(&path).expect("create temp blacklist");
-        writeln!(f, "with_reason.fb2|broken XML").expect("write");
-        writeln!(f, "no_reason.fb2").expect("write");
-        writeln!(f, "empty_reason.fb2|").expect("write");
-        drop(f);
-
-        let table = load(&path).expect("load blacklist");
-        assert_eq!(
-            table.get("with_reason.fb2").map(String::as_str),
-            Some("broken XML")
-        );
-        assert_eq!(table.get("no_reason.fb2").map(String::as_str), Some(""));
-        assert_eq!(table.get("empty_reason.fb2").map(String::as_str), Some(""));
-
-        let blacklist_path = Some(path.clone());
-        let pred = blacklisted(&blacklist_path).expect("predicate");
-        assert!(pred(Path::new("/books/with_reason.fb2")));
-        assert!(pred(Path::new("/books/no_reason.fb2")));
-        assert!(!pred(Path::new("/books/other.fb2")));
-
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn test_load_rejects_filename_only_pipe() {
-        let path = temp_blacklist("bad");
-        fs::write(&path, "|no filename\n").expect("write temp blacklist");
-
-        let err = load(&path).unwrap_err();
-        assert!(
-            err.to_string().contains("Invalid blacklist line"),
-            "unexpected error: {err}"
-        );
-
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn test_append_omits_empty_comment() {
-        let path = temp_blacklist("append");
-        append(&path, Path::new("/x/listed.fb2"), "").expect("append");
-        append(&path, Path::new("/x/noted.fb2"), "bad XML").expect("append");
-
-        let content = fs::read_to_string(&path).expect("read blacklist");
-        assert!(content.lines().any(|l| l == "listed.fb2"));
-        assert!(content.lines().any(|l| l == "noted.fb2|bad XML"));
-
-        let _ = fs::remove_file(path);
-    }
 }

@@ -4,26 +4,9 @@ use quick_xml::events::Event;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read};
 use std::path::Path;
-
 use crate::book::Book;
 use crate::person::{Person, normalize, person_create_exn};
 use ahash::HashMap;
-
-fn apply_aliases<'a>(p: &'a Person, aliases: &'a Option<HashMap<String, Person>>) -> &'a Person {
-    match aliases {
-        None => p,
-        Some(table) => {
-            let key = &p.id;
-            match table.get(key) {
-                None => p,
-                Some(ap) => {
-                    tracing::debug!("{} replaced by alias {}", key, &ap.id);
-                    &ap
-                }
-            }
-        }
-    }
-}
 
 pub fn parse_book_info(path: &Path, aliases: &Option<HashMap<String, Person>>) -> Result<Book> {
     let filename = path
@@ -171,13 +154,31 @@ pub fn parse_book_info(path: &Path, aliases: &Option<HashMap<String, Person>>) -
                     [.., b"description", b"title-info", b"genre"] => genre = Some(text),
 
                     // author fields (title-info and document-info)
-                    [.., b"description", b"title-info" | b"document-info", b"author", b"first-name"] => {
+                    [
+                        ..,
+                        b"description",
+                        b"title-info" | b"document-info",
+                        b"author",
+                        b"first-name",
+                    ] => {
                         current_first_name = Some(text);
                     }
-                    [.., b"description", b"title-info" | b"document-info", b"author", b"middle-name"] => {
+                    [
+                        ..,
+                        b"description",
+                        b"title-info" | b"document-info",
+                        b"author",
+                        b"middle-name",
+                    ] => {
                         current_middle_name = Some(text);
                     }
-                    [.., b"description", b"title-info" | b"document-info", b"author", b"last-name"] => {
+                    [
+                        ..,
+                        b"description",
+                        b"title-info" | b"document-info",
+                        b"author",
+                        b"last-name",
+                    ] => {
                         current_last_name = Some(text);
                     }
 
@@ -229,4 +230,20 @@ pub fn parse_book_info(path: &Path, aliases: &Option<HashMap<String, Person>>) -
     };
     tracing::debug!("Parsed {:?}", &book);
     Ok(book)
+}
+
+fn apply_aliases<'a>(p: &'a Person, aliases: &'a Option<HashMap<String, Person>>) -> &'a Person {
+    match aliases {
+        None => p,
+        Some(table) => {
+            let key = &p.id;
+            match table.get(key) {
+                None => p,
+                Some(ap) => {
+                    tracing::debug!("{} replaced by alias {}", key, &ap.id);
+                    &ap
+                }
+            }
+        }
+    }
 }

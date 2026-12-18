@@ -1,10 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-// ------------------------------------------------------------------
-// DatabaseConfig
-// ------------------------------------------------------------------
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DatabaseConfig {
     #[serde(default = "default_host")]
@@ -29,46 +25,6 @@ pub struct DatabaseConfig {
     pub admin_passwd: String,
 }
 
-fn default_host() -> String {
-    "localhost".into()
-}
-fn default_port() -> u16 {
-    5432
-}
-fn default_user() -> String {
-    "books".into()
-}
-fn default_passwd() -> String {
-    "books".into()
-}
-fn default_name() -> String {
-    "books".into()
-}
-fn default_admin() -> String {
-    "admin".into()
-}
-fn default_admin_passwd() -> String {
-    "admin".into()
-}
-
-impl Default for DatabaseConfig {
-    fn default() -> Self {
-        Self {
-            host: default_host(),
-            port: default_port(),
-            user: default_user(),
-            passwd: default_passwd(),
-            name: default_name(),
-            admin: default_admin(),
-            admin_passwd: default_admin_passwd(),
-        }
-    }
-}
-
-// ------------------------------------------------------------------
-// BookwealdConfig
-// ------------------------------------------------------------------
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct BookwealdConfig {
     pub library_dir: PathBuf,
@@ -86,26 +42,18 @@ pub struct BookwealdConfig {
     pub database: DatabaseConfig,
 }
 
-// --------------------- Default helpers ---------------------
-
-fn default_dry_run() -> bool {
-    false
-}
-
-fn default_max_component_len() -> usize {
-    0
-}
-
-fn default_library_dir() -> PathBuf {
-    dirs::home_dir()
-        .map(|h| h.join("books/incoming"))
-        .unwrap_or_else(|| PathBuf::from("~/books/incoming"))
-}
-
-fn default_target_dir() -> PathBuf {
-    dirs::home_dir()
-        .map(|h| h.join("books/organized"))
-        .unwrap_or_else(|| PathBuf::from("~/books/organized"))
+impl Default for DatabaseConfig {
+    fn default() -> Self {
+        Self {
+            host: default_host(),
+            port: default_port(),
+            user: default_user(),
+            passwd: default_passwd(),
+            name: default_name(),
+            admin: default_admin(),
+            admin_passwd: default_admin_passwd(),
+        }
+    }
 }
 
 impl Default for BookwealdConfig {
@@ -122,11 +70,35 @@ impl Default for BookwealdConfig {
     }
 }
 
-// -------------
-// Loading logic
-// -------------
-
 impl BookwealdConfig {
+    pub fn load(location: Option<PathBuf>) -> anyhow::Result<Self> {
+        let path = Self::eff_location(location)?;
+        Self::load_from(&path)
+    }
+
+    /// Create default config.json
+    pub fn create_default(location: Option<PathBuf>, overwrite: bool) -> anyhow::Result<()> {
+        let path = Self::eff_location(location)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        if path.exists() && !overwrite {
+            println!(
+                "Config already exists and --force was not used: {}",
+                path.display()
+            );
+            return Ok(());
+        }
+
+        let cfg = Self::default();
+        let pretty = serde_json::to_string_pretty(&cfg)?;
+        std::fs::write(&path, pretty + "\n")?;
+
+        println!("✅ Created default configuration: {}", path.display());
+        Ok(())
+    }
+
     fn eff_location(location: Option<PathBuf>) -> anyhow::Result<PathBuf> {
         match location {
             Some(l) => Ok(l),
@@ -148,11 +120,6 @@ impl BookwealdConfig {
                 );
             }
         }
-    }
-
-    pub fn load(location: Option<PathBuf>) -> anyhow::Result<Self> {
-        let path = Self::eff_location(location)?;
-        Self::load_from(&path)
     }
 
     fn load_from(path: &Path) -> anyhow::Result<Self> {
@@ -179,27 +146,52 @@ impl BookwealdConfig {
 
         Ok(cfg)
     }
+}
 
-    /// Create default config.json
-    pub fn create_default(location: Option<PathBuf>, overwrite: bool) -> anyhow::Result<()> {
-        let path = Self::eff_location(location)?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
+fn default_host() -> String {
+    "localhost".into()
+}
 
-        if path.exists() && !overwrite {
-            println!(
-                "Config already exists and --force was not used: {}",
-                path.display()
-            );
-            return Ok(());
-        }
+fn default_port() -> u16 {
+    5432
+}
 
-        let cfg = Self::default();
-        let pretty = serde_json::to_string_pretty(&cfg)?;
-        std::fs::write(&path, pretty + "\n")?;
+fn default_user() -> String {
+    "books".into()
+}
 
-        println!("✅ Created default configuration: {}", path.display());
-        Ok(())
-    }
+fn default_passwd() -> String {
+    "books".into()
+}
+
+fn default_name() -> String {
+    "books".into()
+}
+
+fn default_admin() -> String {
+    "admin".into()
+}
+
+fn default_admin_passwd() -> String {
+    "admin".into()
+}
+
+fn default_dry_run() -> bool {
+    false
+}
+
+fn default_max_component_len() -> usize {
+    0
+}
+
+fn default_library_dir() -> PathBuf {
+    dirs::home_dir()
+        .map(|h| h.join("books/incoming"))
+        .unwrap_or_else(|| PathBuf::from("~/books/incoming"))
+}
+
+fn default_target_dir() -> PathBuf {
+    dirs::home_dir()
+        .map(|h| h.join("books/organized"))
+        .unwrap_or_else(|| PathBuf::from("~/books/organized"))
 }

@@ -1,19 +1,15 @@
 use anyhow::Result;
+use bookweald_rs::alias;
 use bookweald_rs::blacklist;
+use bookweald_rs::config::BookwealdConfig;
 use bookweald_rs::db;
+use bookweald_rs::index;
+use bookweald_rs::validate;
 use clap::{Parser, Subcommand};
 use std::fs;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::{
-    path::{Path, PathBuf},
-    usize,
-};
-
-use bookweald_rs::alias;
-use bookweald_rs::config::BookwealdConfig;
-use bookweald_rs::index;
-use bookweald_rs::validate;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -50,36 +46,6 @@ struct Args {
     /// Do not actually do any changes
     #[arg(short, long, short = 'n', global = true)]
     dry_run: bool,
-}
-
-fn build_runtime(args: &Args) -> tokio::runtime::Runtime {
-    let cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(8);
-
-    let jobs = args.jobs.unwrap_or((cores * 3) / 4); // ~75% for CPU
-    let io = args.io_threads.unwrap_or((cores / 2).max(4));
-    let blocking = args.blocking_threads.unwrap_or(jobs.max(8));
-
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(io)
-        .max_blocking_threads(blocking)
-        .enable_all()
-        .build()
-        .expect("Failed to create Tokio runtime")
-}
-
-fn init_rayon(args: &Args) {
-    let cores = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(8);
-    let jobs = args.jobs.unwrap_or(cores);
-
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(jobs)
-        .thread_name(|i| format!("bookweald-{}", i))
-        .build_global()
-        .expect("Failed to initialize Rayon global pool");
 }
 
 #[derive(Subcommand, Debug)]
@@ -173,6 +139,36 @@ pub fn collect_fb2_files(path: &PathBuf) -> Result<Vec<PathBuf>> {
     }
 
     Ok(fb2_files)
+}
+
+fn build_runtime(args: &Args) -> tokio::runtime::Runtime {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(8);
+
+    let jobs = args.jobs.unwrap_or((cores * 3) / 4); // ~75% for CPU
+    let io = args.io_threads.unwrap_or((cores / 2).max(4));
+    let blocking = args.blocking_threads.unwrap_or(jobs.max(8));
+
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(io)
+        .max_blocking_threads(blocking)
+        .enable_all()
+        .build()
+        .expect("Failed to create Tokio runtime")
+}
+
+fn init_rayon(args: &Args) {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(8);
+    let jobs = args.jobs.unwrap_or(cores);
+
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs)
+        .thread_name(|i| format!("bookweald-{}", i))
+        .build_global()
+        .expect("Failed to initialize Rayon global pool");
 }
 
 fn main() -> Result<()> {

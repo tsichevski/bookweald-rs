@@ -3,66 +3,9 @@
 //! Cleans names extracted from FB2 files (especially Russian books) for
 //! stable `Person.id` / `Book.id` generation and filesystem-safe names.
 
-/// Normalizes a full name string (may contain hyphens).
-///
-/// - Splits on `-`
-/// - Normalizes each part with [`normalize_chunk`]
-/// - Joins surviving parts with `-`
-/// - Returns `None` if the final result is empty
-///
-/// # Examples
-///
-/// ```
-/// use bookweald_rs::normalize::normalize_name;
-///
-/// assert_eq!(normalize_name(&"1щёпкина ".to_owned()), Some("Щепкина".to_string()));
-/// assert_eq!(normalize_name(&"Щепкина-Куперник".to_owned()), Some("Щепкина-Куперник".to_string()));
-/// assert_eq!(normalize_name(&" !4-###".to_owned()), None);
-/// ```
-pub fn normalize_name(s: &String) -> Option<String> {
-    let joined: String = s
-        .split('-')
-        .filter_map(normalize_chunk)
-        .collect::<Vec<_>>()
-        .join("-");
-
-    (!joined.is_empty()).then_some(joined)
-}
-
-/// Internal helper: normalizes a single chunk (part between hyphens).
-///
-/// - Replaces Ё/ё with е
-/// - Keeps only alphabetic Unicode characters
-/// - Applies title case (first letter upper, rest lower)
-pub fn normalize_chunk(s: &str) -> Option<String> {
-    let cleaned: String = s
-        .chars()
-        .filter_map(|ch| match ch {
-            'Ё' | 'ё' => Some('е'),
-            c if c.is_alphabetic() => Some(c),
-            _ => None,
-        })
-        .collect();
-
-    if cleaned.is_empty() {
-        return None;
-    }
-
-    // Title-case: first letter uppercase, rest lowercase
-    let mut chars = cleaned.chars();
-    let first = chars.next()?.to_uppercase().collect::<String>();
-    let rest: String = chars
-        .map(|c| c.to_lowercase().collect::<String>())
-        .collect();
-
-    Some(format!("{first}{rest}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // ====================== normalize_name ======================
 
     #[test]
     fn test_normalize_name_basic() {
@@ -129,8 +72,6 @@ mod tests {
         );
     }
 
-    // ====================== normalize_chunk ======================
-
     #[test]
     fn test_normalize_chunk_basic() {
         assert_eq!(normalize_chunk("лев"), Some("Лев".to_string()));
@@ -196,4 +137,59 @@ mod tests {
         assert_eq!(normalize_chunk("ё"), Some("Е".to_string()));
         assert_eq!(normalize_chunk("Я"), Some("Я".to_string()));
     }
+}
+
+/// Normalizes a full name string (may contain hyphens).
+///
+/// - Splits on `-`
+/// - Normalizes each part with [`normalize_chunk`]
+/// - Joins surviving parts with `-`
+/// - Returns `None` if the final result is empty
+///
+/// # Examples
+///
+/// ```
+/// use bookweald_rs::normalize::normalize_name;
+///
+/// assert_eq!(normalize_name(&"1щёпкина ".to_owned()), Some("Щепкина".to_string()));
+/// assert_eq!(normalize_name(&"Щепкина-Куперник".to_owned()), Some("Щепкина-Куперник".to_string()));
+/// assert_eq!(normalize_name(&" !4-###".to_owned()), None);
+/// ```
+pub fn normalize_name(s: &String) -> Option<String> {
+    let joined: String = s
+        .split('-')
+        .filter_map(normalize_chunk)
+        .collect::<Vec<_>>()
+        .join("-");
+
+    (!joined.is_empty()).then_some(joined)
+}
+
+/// Internal helper: normalizes a single chunk (part between hyphens).
+///
+/// - Replaces Ё/ё with е
+/// - Keeps only alphabetic Unicode characters
+/// - Applies title case (first letter upper, rest lower)
+pub fn normalize_chunk(s: &str) -> Option<String> {
+    let cleaned: String = s
+        .chars()
+        .filter_map(|ch| match ch {
+            'Ё' | 'ё' => Some('е'),
+            c if c.is_alphabetic() => Some(c),
+            _ => None,
+        })
+        .collect();
+
+    if cleaned.is_empty() {
+        return None;
+    }
+
+    // Title-case: first letter uppercase, rest lowercase
+    let mut chars = cleaned.chars();
+    let first = chars.next()?.to_uppercase().collect::<String>();
+    let rest: String = chars
+        .map(|c| c.to_lowercase().collect::<String>())
+        .collect();
+
+    Some(format!("{first}{rest}"))
 }

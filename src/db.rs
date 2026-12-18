@@ -1,3 +1,47 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_connect_store_and_init_schema() {
+        let admin_pool = connect_async("localhost", 5432, "admin", "admin", "books")
+            .await
+            .expect("Failed to connect as admin");
+
+        init_schema(&admin_pool, true)
+            .await
+            .expect("Failed to replace schema");
+
+        let rw_pool = connect_async("localhost", 5432, "books", "books", "books")
+            .await
+            .expect("Failed to connect R/W user");
+        store_pool(rw_pool);
+
+        let pool = DB_POOL.get().expect("R/W pool should be stored");
+
+        let books_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM books")
+            .fetch_one(pool)
+            .await
+            .expect("Query books failed");
+
+        let persons_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM persons")
+            .fetch_one(pool)
+            .await
+            .expect("Query persons failed");
+
+        assert_eq!(books_count, 0);
+        assert_eq!(persons_count, 0);
+
+        println!("✅ connect / store_pool / init_schema test passed");
+    }
+
+    #[tokio::test]
+    async fn test_connect_invalid() {
+        let result = connect_async("localhost", 5432, "baduser", "wrongpass", "nonexistent").await;
+        assert!(result.is_err());
+    }
+}
+
 use crate::book::Book;
 use crate::person::Person;
 use ahash::{HashMap, HashMapExt, HashSet, HashSetExt};
@@ -8,12 +52,12 @@ use sqlx::Row;
 use std::sync::OnceLock;
 use tracing::*;
 
-pub type DbPool = sqlx::PgPool;
-
 /// Maximum rows per `ensure_persons` UNNEST insert (keeps statements under ~1s).
 pub const PERSON_INSERT_CHUNK: usize = 8192;
 
 static DB_POOL: OnceLock<PgPool> = OnceLock::new();
+
+pub type DbPool = sqlx::PgPool;
 
 pub async fn connect_async(
     host: &str,
@@ -269,60 +313,10 @@ pub async fn lookup_linked_author_norms(
 
 /// Ensures persons exist and returns normalized_name → id for the given slice.
 /// Large slices are split into chunks of [`PERSON_INSERT_CHUNK`].
-pub async fn ensure_persons(
-    pool: &PgPool,
-    persons: &[Person],
-) -> Result<HashMap<String, i32>> {
+pub async fn ensure_persons(pool: &PgPool, persons: &[Person]) -> Result<HashMap<String, i32>> {
     let mut map = HashMap::new();
     for chunk in persons.chunks(PERSON_INSERT_CHUNK) {
         map.extend(ensure_persons_chunk(pool, chunk).await?);
-    }
-    Ok(map)
-}
-
-async fn ensure_persons_chunk(
-    pool: &PgPool,
-    persons: &[Person],
-) -> Result<HashMap<String, i32>> {
-    if persons.is_empty() {
-        return Ok(HashMap::new());
-    }
-
-    let first_names: Vec<Option<&str>> = persons
-        .iter()
-        .map(|p| p.first_name.as_deref())
-        .collect();
-    let middle_names: Vec<Option<&str>> = persons
-        .iter()
-        .map(|p| p.middle_name.as_deref())
-        .collect();
-    let last_names: Vec<Option<&str>> = persons
-        .iter()
-        .map(|p| p.last_name.as_deref())
-        .collect();
-    let norms: Vec<String> = persons.iter().map(|p| p.id.clone()).collect();
-    let norm_refs: Vec<&str> = norms.iter().map(String::as_str).collect();
-
-    let rows = sqlx::query(
-        r#"
-        INSERT INTO persons (first_name, middle_name, last_name, normalized_name)
-        SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])
-        ON CONFLICT (normalized_name) DO UPDATE SET id = persons.id
-        RETURNING id, normalized_name
-        "#,
-    )
-    .bind(&first_names)
-    .bind(&middle_names)
-    .bind(&last_names)
-    .bind(&norm_refs)
-    .fetch_all(pool)
-    .await?;
-
-    let mut map: HashMap<String, i32> = HashMap::new();
-    for row in rows {
-        let pid: i32 = row.try_get("id")?;
-        let name: String = row.try_get("normalized_name")?;
-        map.insert(name, pid);
     }
     Ok(map)
 }
@@ -354,46 +348,38 @@ pub async fn insert_book_authors(pool: &PgPool, pairs: &[(i32, i32)]) -> Result<
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_connect_store_and_init_schema() {
-        let admin_pool = connect_async("localhost", 5432, "admin", "admin", "books")
-            .await
-            .expect("Failed to connect as admin");
-
-        init_schema(&admin_pool, true)
-            .await
-            .expect("Failed to replace schema");
-
-        let rw_pool = connect_async("localhost", 5432, "books", "books", "books")
-            .await
-            .expect("Failed to connect R/W user");
-        store_pool(rw_pool);
-
-        let pool = DB_POOL.get().expect("R/W pool should be stored");
-
-        let books_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM books")
-            .fetch_one(pool)
-            .await
-            .expect("Query books failed");
-
-        let persons_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM persons")
-            .fetch_one(pool)
-            .await
-            .expect("Query persons failed");
-
-        assert_eq!(books_count, 0);
-        assert_eq!(persons_count, 0);
-
-        println!("✅ connect / store_pool / init_schema test passed");
+async fn ensure_persons_chunk(pool: &PgPool, persons: &[Person]) -> Result<HashMap<String, i32>> {
+    if persons.is_empty() {
+        return Ok(HashMap::new());
     }
 
-    #[tokio::test]
-    async fn test_connect_invalid() {
-        let result = connect_async("localhost", 5432, "baduser", "wrongpass", "nonexistent").await;
-        assert!(result.is_err());
+    let first_names: Vec<Option<&str>> = persons.iter().map(|p| p.first_name.as_deref()).collect();
+    let middle_names: Vec<Option<&str>> =
+        persons.iter().map(|p| p.middle_name.as_deref()).collect();
+    let last_names: Vec<Option<&str>> = persons.iter().map(|p| p.last_name.as_deref()).collect();
+    let norms: Vec<String> = persons.iter().map(|p| p.id.clone()).collect();
+    let norm_refs: Vec<&str> = norms.iter().map(String::as_str).collect();
+
+    let rows = sqlx::query(
+        r#"
+        INSERT INTO persons (first_name, middle_name, last_name, normalized_name)
+        SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])
+        ON CONFLICT (normalized_name) DO UPDATE SET id = persons.id
+        RETURNING id, normalized_name
+        "#,
+    )
+    .bind(&first_names)
+    .bind(&middle_names)
+    .bind(&last_names)
+    .bind(&norm_refs)
+    .fetch_all(pool)
+    .await?;
+
+    let mut map: HashMap<String, i32> = HashMap::new();
+    for row in rows {
+        let pid: i32 = row.try_get("id")?;
+        let name: String = row.try_get("normalized_name")?;
+        map.insert(name, pid);
     }
+    Ok(map)
 }

@@ -62,8 +62,6 @@ fn test_failure(filename: &str, error_contains: &str) {
     );
 }
 
-// ==================== SUCCESS TESTS ====================
-
 #[test]
 fn test_parse_utf8_simple_fb2() {
     test_success(
@@ -154,8 +152,6 @@ fn test_parse_fb2_with_aliases() {
         Some(aliases),
     );
 }
-
-// ==================== FAILURE TESTS ====================
 
 #[test]
 fn test_parse_fb2_missing_title() {
