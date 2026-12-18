@@ -170,10 +170,7 @@ pub async fn index(
 
             for (book, md5) in &existing_books {
                 let Some(&book_db_id) = existing_book_ids.get(md5) else {
-                    tracing::warn!(
-                        "Existing md5 not found in DB: {}",
-                        hex::encode(md5)
-                    );
+                    tracing::warn!("Existing md5 not found in DB: {}", hex::encode(md5));
                     continue;
                 };
                 let existing = existing_linked_norms.get(&book_db_id);
@@ -225,8 +222,7 @@ pub async fn index(
             &person_cache,
         );
 
-        if let Err(e) =
-            flush_persons_if_ready(pool, &mut pending_persons, &mut person_cache).await
+        if let Err(e) = flush_persons_if_ready(pool, &mut pending_persons, &mut person_cache).await
         {
             processing_error = Some(e);
             break;

@@ -1,12 +1,12 @@
+use crate::book::Book;
+use crate::person::{Person, normalize, person_create_exn};
+use ahash::HashMap;
 use anyhow::{Context, Result, bail};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read};
 use std::path::Path;
-use crate::book::Book;
-use crate::person::{Person, normalize, person_create_exn};
-use ahash::HashMap;
 
 pub fn parse_book_info(path: &Path, aliases: &Option<HashMap<String, Person>>) -> Result<Book> {
     let filename = path
